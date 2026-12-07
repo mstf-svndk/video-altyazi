@@ -113,15 +113,27 @@ def _wait_for_health(timeout_s: float = 15.0) -> bool:
     return False
 
 
-def install(open_browser: bool = True) -> None:
-    _ensure_dependencies()
+def _spawn_detached_service(pyw: Path, runner: Path, lnk: Path) -> None:
+    """Launch pythonw.exe outside the caller's Windows Job Object so it survives terminal exit."""
+    # 1. Primary: Explorer shell launch of the Startup .lnk (inherits Explorer's desktop session, not terminal job)
+    if os.name == "nt" and lnk.is_file():
+        subprocess.run(["explorer.exe", str(lnk)], check=False)
+        if _wait_for_health(timeout_s=6.0):
+            return
 
-    pyw = _pythonw_executable()
-    runner = ROOT / "backend" / "run_service.py"
-    lnk = _create_startup_shortcut(pyw, f'"{runner}"', ROOT)
-    print(f"Başlangıç kısayolu oluşturuldu: {lnk}")
+    # 2. Secondary: WMI Win32_Process.Create (spawns under WmiPrvSE outside any terminal Job Object)
+    if os.name == "nt":
+        cmd_str = f'"{pyw}" "{runner}"'.replace("'", "''")
+        root_esc = str(ROOT).replace("'", "''")
+        ps = (
+            "Invoke-CimMethod -ClassName Win32_Process -MethodName Create "
+            f"-Arguments @{{ CommandLine = '{cmd_str}'; CurrentDirectory = '{root_esc}' }} | Out-Null"
+        )
+        subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, check=False)
+        if _wait_for_health(timeout_s=8.0):
+            return
 
-    _stop_existing_server()
+    # 3. Fallback: standard detached Popen
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
     subprocess.Popen(
         [str(pyw), str(runner)],
@@ -132,10 +144,21 @@ def install(open_browser: bool = True) -> None:
         creationflags=flags,
         close_fds=True,
     )
-
-    if not _wait_for_health():
+    if not _wait_for_health(timeout_s=10.0):
         log_file = ROOT / ".cache" / "service.log"
         raise RuntimeError(f"Arka plan servisi yanıt vermedi. Günlük dosyası: {log_file}")
+
+
+def install(open_browser: bool = True) -> None:
+    _ensure_dependencies()
+
+    pyw = _pythonw_executable()
+    runner = ROOT / "backend" / "run_service.py"
+    lnk = _create_startup_shortcut(pyw, f'"{runner}"', ROOT)
+    print(f"Başlangıç kısayolu oluşturuldu: {lnk}")
+
+    _stop_existing_server()
+    _spawn_detached_service(pyw, runner, lnk)
 
     print(f"Arka plan servisi sessizce başlatıldı: http://{HOST}:{PORT}")
     print(f"Tarayıcı eklentisi klasörü: {ROOT / 'extension'}")
