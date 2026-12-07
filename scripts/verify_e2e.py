@@ -173,6 +173,32 @@ def main() -> None:
         assert_valid_turkish_cues(res3["cues"], "API dubbing", expect_audio=True)
         verify_tts_endpoints(client, res3["cues"][0]["audio_id"], "API dubbing")
 
+        # 3b. Local EMA Lightning dubbing mode (when available on machine)
+        if h.get("ema", {}).get("available"):
+            client.post(
+                f"{API}/api/settings",
+                json={
+                    "mode": "hybrid",
+                    "tts_mode": "free",
+                    "tts_free_voice": "ema:local",
+                    "duck_volume": 0.15,
+                    "source_lang": "en",
+                    "target_lang": "tr",
+                },
+            ).raise_for_status()
+
+            t_ema = time.perf_counter()
+            s_ema = client.post(
+                f"{API}/api/session/start",
+                json={"page_url": TEST_VIDEO_URL, "video_src": TEST_VIDEO_URL, "force_refresh": True},
+            ).json()
+            res_ema = poll_until_completed(client, s_ema["session_id"])
+            print(f"[METRIC] Local EMA Lightning dubbing: total={round(time.perf_counter()-t_ema, 2)}s first_chunk={res_ema.get('first_chunk_seconds')}s")
+            assert_valid_turkish_cues(res_ema["cues"], "EMA Lightning dubbing", expect_audio=True)
+            verify_tts_endpoints(client, res_ema["cues"][0]["audio_id"], "EMA Lightning dubbing")
+        else:
+            print("[SKIP] EMA Lightning not configured/installed in this environment.")
+
         # 4. Cache hit on Free dubbing mode
         t3 = time.perf_counter()
         client.post(

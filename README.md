@@ -19,7 +19,7 @@
 ## İsteğe bağlı Türkçe seslendirme
 
 * **Yalnız Altyazı (`off`):** Yalnızca senkronize altyazı gösterir.
-* **Ücretsiz Ses (`free`):** Kurulu `edge-tts` (`Ahmet` / `Emel` sesleri) ile ek API maliyeti olmadan seslendirir.
+* **Ücretsiz Ses (`free`):** Kurulu `edge-tts` (`Ahmet` / `Emel` sesleri) ile veya tamamen internetsiz yerel **EMA Lightning** (`ema:local`) modeliyle ek API maliyeti olmadan seslendirir. EMA Lightning ayrı bir Python sanal ortamında kuruluysa Gelişmiş Ayarlardan `Yerel EMA Python Yolu` alanına o `python.exe` yolunu girebilirsiniz.
 * **API Ses (`api`):** `Gemini 3.8 Flash-Lite TTS` veya `OpenRouter TTS` üzerinden seslendirir (ücretli API kotası kullanır).
 * Seslendirme açıkken video orijinal sesi arka planda otomatik olarak kısılır (`%15`) ve konuşma hızı görüntüyle dengelenir (`1.25x` tavanıyla, gerekirse videoyu hafifçe yavaşlatarak).
 

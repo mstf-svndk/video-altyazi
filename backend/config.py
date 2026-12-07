@@ -51,6 +51,7 @@ class AppSettings(BaseModel):
     tts_api_provider: TtsApiProvider = "gemini"
     tts_api_voice: str = "Charon"
     duck_volume: float = Field(default=0.15, ge=0.0, le=0.8)
+    ema_python_path: str = ""
 
     gemini_api_key: str = ""
     groq_api_key: str = ""
@@ -88,6 +89,7 @@ class SettingsUpdate(BaseModel):
     tts_api_provider: Optional[TtsApiProvider] = None
     tts_api_voice: Optional[str] = None
     duck_volume: Optional[float] = Field(default=None, ge=0.0, le=0.8)
+    ema_python_path: Optional[str] = None
 
     gemini_api_key: Optional[str] = None
     groq_api_key: Optional[str] = None
@@ -146,6 +148,11 @@ def resolve_api_key(settings: AppSettings, provider: str) -> str:
     if provider == "openrouter":
         return settings.openrouter_api_key.strip() or os.environ.get("OPENROUTER_API_KEY", "").strip()
     return ""
+
+
+def resolve_ema_python(settings: AppSettings) -> str:
+    """Resolve optional Python executable path for local EMA Lightning TTS."""
+    return (settings.ema_python_path or "").strip() or os.environ.get("EMA_TTS_PYTHON", "").strip()
 
 
 def mask_key(key: str) -> str:

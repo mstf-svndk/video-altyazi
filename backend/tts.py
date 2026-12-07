@@ -3,18 +3,21 @@
 from __future__ import annotations
 
 import asyncio
+import atexit
 import base64
 import hashlib
+import importlib.util
 import json
 import struct
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from typing import List, Optional, Tuple
 
 import httpx
 
-from .config import CACHE_DIR, AppSettings, resolve_api_key
+from .config import CACHE_DIR, AppSettings, resolve_api_key, resolve_ema_python
 from .cues import Cue
 
 TTS_CACHE_DIR = CACHE_DIR / "tts"
@@ -22,6 +25,8 @@ TTS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def _select_free_voice(settings: AppSettings) -> str:
+    if (settings.tts_free_voice or "").strip() == "ema:local":
+        return "ema:local"
     lang = (settings.target_lang or "tr").lower()
     if lang == "tr":
         return settings.tts_free_voice or "tr-TR-AhmetNeural"
@@ -30,6 +35,117 @@ def _select_free_voice(settings: AppSettings) -> str:
     if lang == "de":
         return "de-DE-ConradNeural"
     return settings.tts_free_voice or "tr-TR-AhmetNeural"
+
+
+def detect_ema_availability(settings: AppSettings) -> dict[str, object]:
+    """Check whether local EMA Lightning Python environment is configured or installed."""
+    cfg_py = resolve_ema_python(settings)
+    if cfg_py:
+        exists = Path(cfg_py).is_file()
+        return {"available": exists, "source": "configured" if exists else "invalid_path"}
+    has_current = importlib.util.find_spec("ema_lightning") is not None
+    return {"available": has_current, "source": "current_env" if has_current else "none"}
+
+
+class EmaWorkerClient:
+    """Persistent subprocess client for local EMA Lightning TTS."""
+
+    def __init__(self) -> None:
+        self._lock = asyncio.Lock()
+        self._proc: Optional[subprocess.Popen[str]] = None
+        self._python_exe: str = ""
+        atexit.register(self.shutdown)
+
+    def shutdown(self) -> None:
+        proc = self._proc
+        self._proc = None
+        if proc is not None and proc.poll() is None:
+            try:
+                if proc.stdin:
+                    proc.stdin.write(json.dumps({"cmd": "quit"}) + "\n")
+                    proc.stdin.flush()
+                proc.wait(timeout=3)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+
+    def _resolve_python_and_hf(self, settings: AppSettings) -> tuple[str, str]:
+        cfg_py = resolve_ema_python(settings)
+        if cfg_py:
+            py_path = Path(cfg_py)
+            if not py_path.is_file():
+                raise RuntimeError(
+                    f"Belirtilen EMA Python dosyası bulunamadı: {cfg_py}. Ayarlardan kontrol edin."
+                )
+            python_exe = str(py_path)
+            # Check <root>/cache/huggingface if inside <root>/.venv/Scripts/python.exe
+            hf_home = ""
+            for parent in py_path.parents:
+                cand = parent / "cache" / "huggingface"
+                if cand.is_dir():
+                    hf_home = str(cand)
+                    break
+            return python_exe, hf_home
+
+        if importlib.util.find_spec("ema_lightning") is None:
+            raise RuntimeError(
+                "EMA Lightning bu Python ortamında kurulu değil. Gelişmiş Ayarlardan EMA Python yolunu girin "
+                "veya seslendirmen olarak Ahmet/Emel (edge-tts) seçin."
+            )
+        return sys.executable, ""
+
+    def _ensure_proc_sync(self, python_exe: str, hf_home: str) -> subprocess.Popen[str]:
+        if self._proc is not None and self._proc.poll() is None and self._python_exe == python_exe:
+            return self._proc
+        self.shutdown()
+        worker_script = Path(__file__).resolve().parent / "ema_worker.py"
+        cmd = [python_exe, str(worker_script)]
+        if hf_home:
+            cmd.extend(["--hf-home", hf_home])
+
+        proc = subprocess.Popen(
+            cmd,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            bufsize=1,
+        )
+        assert proc.stdout is not None
+        ready_line = proc.stdout.readline().strip()
+        if not ready_line:
+            err_tail = proc.stderr.read() if proc.stderr else ""
+            raise RuntimeError(f"EMA TTS işçisi başlatılamadı: {err_tail[:300]}")
+        self._proc = proc
+        self._python_exe = python_exe
+        return proc
+
+    def _synthesize_sync(self, text: str, out_wav: Path, python_exe: str, hf_home: str) -> None:
+        proc = self._ensure_proc_sync(python_exe, hf_home)
+        assert proc.stdin is not None and proc.stdout is not None
+        proc.stdin.write(json.dumps({"text": text, "output": str(out_wav), "speed": 1.0}, ensure_ascii=False) + "\n")
+        proc.stdin.flush()
+        resp_line = proc.stdout.readline().strip()
+        if not resp_line:
+            self.shutdown()
+            raise RuntimeError("EMA TTS işçisinden yanıt alınamadı.")
+        resp = json.loads(resp_line)
+        if not resp.get("ok"):
+            raise RuntimeError(resp.get("error") or "EMA TTS ses üretemedi.")
+
+    async def synthesize_to_mp3(self, text: str, settings: AppSettings, out_mp3: Path) -> float:
+        async with self._lock:
+            python_exe, hf_home = self._resolve_python_and_hf(settings)
+            with tempfile.TemporaryDirectory() as tmpdir:
+                wav_path = Path(tmpdir) / "ema_out.wav"
+                await asyncio.to_thread(self._synthesize_sync, text, wav_path, python_exe, hf_home)
+                return await asyncio.to_thread(_finalize_tts_audio_sync, wav_path, out_mp3)
+
+
+EMA_WORKER_CLIENT = EmaWorkerClient()
 
 
 def _make_audio_id(provider_tag: str, voice: str, text: str) -> str:
@@ -228,8 +344,8 @@ async def synthesize_single_text(
         return None
 
     if settings.tts_mode == "free":
-        provider_tag = "edge"
         voice = _select_free_voice(settings)
+        provider_tag = "ema" if voice == "ema:local" else "edge"
     else:
         provider_tag = settings.tts_api_provider or "gemini"
         voice = settings.tts_api_voice or "Charon"
@@ -248,7 +364,10 @@ async def synthesize_single_text(
             pass
 
     if settings.tts_mode == "free":
-        dur = await _synth_edge_tts(clean_text, voice, mp3_path)
+        if voice == "ema:local":
+            dur = await EMA_WORKER_CLIENT.synthesize_to_mp3(clean_text, settings, mp3_path)
+        else:
+            dur = await _synth_edge_tts(clean_text, voice, mp3_path)
     elif provider_tag == "openrouter":
         or_key = resolve_api_key(settings, "openrouter")
         if not or_key:
@@ -281,7 +400,8 @@ async def synthesize_cues_tts(
     if not cues or settings.tts_mode == "off":
         return
 
-    sem = asyncio.Semaphore(max(1, concurrency))
+    effective_conc = 1 if (settings.tts_mode == "free" and settings.tts_free_voice == "ema:local") else max(1, concurrency)
+    sem = asyncio.Semaphore(effective_conc)
 
     async def _one(cue: Cue) -> None:
         txt = (cue.translated or cue.original or "").strip()

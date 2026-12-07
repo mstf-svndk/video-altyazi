@@ -51,8 +51,9 @@
               <div class="field-row">
                 <label for="tts_free_voice">Seslendirmen</label>
                 <select id="tts_free_voice">
-                  <option value="tr-TR-AhmetNeural" selected>Ahmet, Erkek</option>
-                  <option value="tr-TR-EmelNeural">Emel, Kadın</option>
+                  <option value="ema:local">EMA Lightning (Yerel, İnternetsiz)</option>
+                  <option value="tr-TR-AhmetNeural" selected>Ahmet, Erkek (edge-tts)</option>
+                  <option value="tr-TR-EmelNeural">Emel, Kadın (edge-tts)</option>
                 </select>
               </div>
             </div>
@@ -232,6 +233,11 @@
                 <input id="prefer_existing_subtitles" type="checkbox" checked />
                 <span>Sitede hazır altyazı varsa doğrudan çevir</span>
               </label>
+
+              <div class="field-row">
+                <label for="ema_python_path">Yerel EMA Python Yolu (isteğe bağlı) <span id="ema-state" class="key-state"></span></label>
+                <input id="ema_python_path" type="text" placeholder="Boşsa mevcut Python ortamı kullanılır" />
+              </div>
 
               <div class="divider"></div>
 

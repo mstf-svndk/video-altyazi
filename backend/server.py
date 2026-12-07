@@ -28,7 +28,7 @@ from .cues import normalize_segments_into_cues
 from .pipeline import SESSION_MANAGER
 from .stt import WHISPER_MANAGER, transcribe_chunk
 from .translator import translate_cues_batch
-from .tts import get_tts_mp3_path, synthesize_cues_tts
+from .tts import EMA_WORKER_CLIENT, detect_ema_availability, get_tts_mp3_path, synthesize_cues_tts
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 STATIC_DIR.mkdir(parents=True, exist_ok=True)
@@ -77,8 +77,14 @@ async def get_health() -> dict[str, object]:
         "has_groq_key": bool(resolve_api_key(settings, "groq")),
         "has_openai_key": bool(resolve_api_key(settings, "openai")),
         "has_openrouter_key": bool(resolve_api_key(settings, "openrouter")),
+        "ema": detect_ema_availability(settings),
         "extension_dir": str((BASE_DIR / "extension").resolve()),
     }
+
+
+@app.on_event("shutdown")
+def _on_shutdown() -> None:
+    EMA_WORKER_CLIENT.shutdown()
 
 
 @app.get("/api/settings")

@@ -250,6 +250,9 @@ async function fetchHealthAndSettings() {
       : "CPU modu (CUDA algılanmadı)";
     const keyTxt = health.has_gemini_key ? "Gemini anahtarı hazır" : "API anahtarı gerekli";
     qs("#hardware-summary").textContent = `${gpuTxt}, ${keyTxt}`;
+    if (qs("#ema-state")) {
+      qs("#ema-state").textContent = health.ema?.available ? "(hazır)" : "(kurulu değil)";
+    }
     if (health.extension_dir && qs("#ext-path-code")) {
       qs("#ext-path-code").textContent = health.extension_dir;
     }
@@ -277,6 +280,7 @@ function populateSettingsForm(s) {
     "prebuffer_seconds",
     "font_size",
     "duck_volume",
+    "ema_python_path",
   ];
   fields.forEach((id) => {
     const el = qs(`#${id}`);
@@ -322,6 +326,7 @@ function readSettingsPayload() {
     bilingual: qs("#bilingual").checked,
     pause_while_buffering: qs("#pause_while_buffering").checked,
     prefer_existing_subtitles: qs("#prefer_existing_subtitles").checked,
+    ema_python_path: qs("#ema_python_path").value.trim(),
   };
 
   const gKey = qs("#gemini_api_key").value.trim();
@@ -688,7 +693,7 @@ function bindEvents() {
     });
   });
 
-  ["ollama_url", "ollama_model"].forEach((id) => {
+  ["ollama_url", "ollama_model", "ema_python_path"].forEach((id) => {
     qs(`#${id}`).addEventListener("change", () => saveSettings(true));
   });
 
