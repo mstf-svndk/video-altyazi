@@ -780,20 +780,24 @@
       sendResponse({ ok: true });
     } else if (msg.type === "LIVE_MODE_STARTED") {
       scan();
+      if (!state.video && window !== window.top) return;
       stopSession().then(() => {
         refreshSettings().then(() => {
           state.liveMode = true;
           const isDub = (state.settings.tts_mode || "off") !== "off";
           dubCtrl.setMuted(false);
           dubCtrl.configure(isDub, Number(state.settings.duck_volume ?? 0.15));
-          state.pillBtn.textContent = "Canlı Modu Kapat";
-          state.pillBtn.classList.add("is-active");
+          if (state.pillBtn) {
+            state.pillBtn.textContent = "Canlı Modu Kapat";
+            state.pillBtn.classList.add("is-active");
+          }
           if (state.muteBtn) state.muteBtn.hidden = !isDub;
         });
       });
     } else if (msg.type === "LIVE_MODE_STOPPED") {
       stopSession();
     } else if (msg.type === "LIVE_CUES") {
+      if (!state.video && window !== window.top) return;
       state.liveMode = true;
       state.liveCues = msg.cues || [];
       renderSubtitles();
