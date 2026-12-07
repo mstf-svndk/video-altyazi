@@ -23,6 +23,7 @@ from .cues import Cue
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 CHUNKS_DIR = CACHE_DIR / "chunks"
 CHUNKS_DIR.mkdir(parents=True, exist_ok=True)
+_SUBPROC_FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 @dataclass
@@ -83,7 +84,14 @@ def _ffprobe_duration(source: str, headers: Optional[Dict[str, str]] = None) -> 
             cmd.extend(["-headers", hdr_lines])
     cmd.append(source)
     try:
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=20, check=False)
+        res = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=20,
+            check=False,
+            creationflags=_SUBPROC_FLAGS,
+        )
         val = (res.stdout or "").strip()
         if val and val != "N/A":
             return max(0.0, float(val))
@@ -418,7 +426,14 @@ def _extract_chunk_ffmpeg_sync(
         ]
     )
 
-    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=90, check=False)
+    proc = subprocess.run(
+        cmd,
+        capture_output=True,
+        text=True,
+        timeout=90,
+        check=False,
+        creationflags=_SUBPROC_FLAGS,
+    )
     if proc.returncode == 0 and output_path.is_file() and output_path.stat().st_size > 1000:
         return output_path
 
@@ -447,7 +462,14 @@ def _extract_chunk_ffmpeg_sync(
             if media.cookie_file and Path(media.cookie_file).is_file():
                 ydl_cmd.extend(["--cookies", media.cookie_file])
             ydl_cmd.append(media.page_url)
-            ydl_proc = subprocess.run(ydl_cmd, capture_output=True, text=True, timeout=120, check=False)
+            ydl_proc = subprocess.run(
+                ydl_cmd,
+                capture_output=True,
+                text=True,
+                timeout=120,
+                check=False,
+                creationflags=_SUBPROC_FLAGS,
+            )
             if ydl_proc.returncode == 0:
                 files = list(Path(tmpdir).glob("chunk.*"))
                 if files:

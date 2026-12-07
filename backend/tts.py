@@ -22,6 +22,7 @@ from .cues import Cue
 
 TTS_CACHE_DIR = CACHE_DIR / "tts"
 TTS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+_SUBPROC_FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 def _select_free_voice(settings: AppSettings) -> str:
@@ -113,6 +114,7 @@ class EmaWorkerClient:
             text=True,
             encoding="utf-8",
             bufsize=1,
+            creationflags=_SUBPROC_FLAGS,
         )
         assert proc.stdout is not None
         ready_line = proc.stdout.readline().strip()
@@ -175,6 +177,7 @@ def _probe_duration_sync(path: Path) -> float:
             text=True,
             timeout=15,
             check=False,
+            creationflags=_SUBPROC_FLAGS,
         )
         val = (res.stdout or "").strip()
         if val and val != "N/A":
@@ -212,7 +215,14 @@ def _finalize_tts_audio_sync(raw_input_path: Path, out_mp3_path: Path) -> float:
         "128k",
         str(tmp_out),
     ]
-    proc = subprocess.run(cmd_trim, capture_output=True, text=True, timeout=45, check=False)
+    proc = subprocess.run(
+        cmd_trim,
+        capture_output=True,
+        text=True,
+        timeout=45,
+        check=False,
+        creationflags=_SUBPROC_FLAGS,
+    )
     dur = _probe_duration_sync(tmp_out) if proc.returncode == 0 and tmp_out.is_file() else 0.0
 
     if dur < 0.15:
@@ -232,7 +242,14 @@ def _finalize_tts_audio_sync(raw_input_path: Path, out_mp3_path: Path) -> float:
             "128k",
             str(tmp_out),
         ]
-        proc2 = subprocess.run(cmd_plain, capture_output=True, text=True, timeout=45, check=True)
+        proc2 = subprocess.run(
+            cmd_plain,
+            capture_output=True,
+            text=True,
+            timeout=45,
+            check=True,
+            creationflags=_SUBPROC_FLAGS,
+        )
         _ = proc2
         dur = _probe_duration_sync(tmp_out)
 

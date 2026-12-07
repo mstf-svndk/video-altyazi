@@ -23,21 +23,23 @@
 * **API Ses (`api`):** `Gemini 3.8 Flash-Lite TTS` veya `OpenRouter TTS` üzerinden seslendirir (ücretli API kotası kullanır).
 * Seslendirme açıkken video orijinal sesi arka planda otomatik olarak kısılır (`%15`) ve konuşma hızı görüntüyle dengelenir (`1.25x` tavanıyla, gerekirse videoyu hafifçe yavaşlatarak).
 
-## Kurulum (2 adım)
+## Kurulum (tek tıkla, otomatik başlangıçlı)
 
-1. Gerekli Python paketlerini kurun (`ffmpeg` sistem yolunda kurulu olmalıdır):
+1. `ffmpeg` sistem yolunda kurulu olmalıdır (`winget install Gyan.FFmpeg`).
+2. **`Kurulum.cmd`** dosyasına çift tıklayın:
+   * Eksik Python paketlerini (`requirements.txt`) kurar.
+   * Windows Başlangıç klasörüne kısayol ekleyerek her bilgisayar açılışında servisin arka planda siyah konsol penceresi olmadan sessizce (`pythonw.exe`) başlamasını sağlar.
+   * Kontrol panelini (`http://127.0.0.1:8765`) açar.
+3. Otomatik başlatmayı kaldırmak isterseniz **`Kaldir.cmd`** dosyasına çift tıklamanız yeterlidir.
+
+Manuel çalıştırmak isterseniz:
 
 ```bash
 pip install -r requirements.txt
-```
-
-2. Yerel sunucuyu başlatın (`Baslat.cmd` dosyasına çift tıklayabilirsiniz):
-
-```bash
 python -m uvicorn backend.server:app --host 127.0.0.1 --port 8765
 ```
 
-Panel `http://127.0.0.1:8765` adresinde açılır. API anahtarlarını panel üzerinden kaydedebilir veya `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENAI_API_KEY` ortam değişkenlerinden okutabilirsiniz.
+API anahtarlarını paneldeki **Gelişmiş Ayarlar ve API Anahtarları** bölümünden kaydedebilir veya `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY` ortam değişkenlerinden okutabilirsiniz.
 
 ## Tarayıcı eklentisini yükleme (Chrome / Edge)
 
