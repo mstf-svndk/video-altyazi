@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header class="pop-head">
+    <strong>Video Altyazı Stüdyosu</strong>
+    <span id="pop-health" class="pop-health">Kontrol ediliyor...</span>
+  </header>
+
+  <section class="pop-actions">
+    <button type="button" id="btn-start-page" class="btn-primary">Bu Videoda Başlat</button>
+    <button type="button" id="btn-live-tab" class="btn-secondary">Canlı Sekme Sesi (DRM)</button>
+  </section>
+
+  <section class="pop-block">
+    <span class="label">Çıktı Tercihi</span>
+    <div class="seg" role="radiogroup">
+      <button type="button" class="seg-opt tts-opt" data-tts="off">Altyazı</button>
+      <button type="button" class="seg-opt tts-opt" data-tts="free">Ücretsiz Ses</button>
+      <button type="button" class="seg-opt tts-opt" data-tts="api">API Ses</button>
+    </div>
+  </section>
+
+  <section class="pop-block" id="pop-free-voice-wrap" hidden>
+    <label for="pop-free-voice">Seslendirmen</label>
+    <select id="pop-free-voice">
+      <option value="tr-TR-AhmetNeural">Ahmet, Erkek</option>
+      <option value="tr-TR-EmelNeural">Emel, Kadın</option>
+    </select>
+  </section>
+
+  <section class="pop-block grid-2" id="pop-api-voice-wrap" hidden>
+    <div>
+      <label for="pop-api-provider">Sağlayıcı</label>
+      <select id="pop-api-provider">
+        <option value="gemini">Gemini 3.8 TTS</option>
+        <option value="openrouter">OpenRouter TTS</option>
+      </select>
+    </div>
+    <div>
+      <label for="pop-api-voice">Ses</label>
+      <select id="pop-api-voice">
+        <option value="Charon">Charon</option>
+        <option value="Kore">Kore</option>
+        <option value="Puck">Puck</option>
+        <option value="Fenrir">Fenrir</option>
+      </select>
+    </div>
+  </section>
+
+  <section class="pop-block">
+    <span class="label">Altyazı Motoru</span>
+    <div class="seg" role="radiogroup">
+      <button type="button" class="seg-opt mode-opt" data-mode="hybrid">Yarı yerel</button>
+      <button type="button" class="seg-opt mode-opt" data-mode="cloud">Tam API</button>
+      <button type="button" class="seg-opt mode-opt" data-mode="local">Tam yerel</button>
+    </div>
+  </section>
+
+  <footer class="pop-foot">
+    <button type="button" id="btn-open-panel" class="link-btn">Tüm Ayarlar</button>
+    <span id="pop-msg" class="pop-msg"></span>
+  </footer>
+
+  <script src="popup.js"></script>
+</body>
+</html>

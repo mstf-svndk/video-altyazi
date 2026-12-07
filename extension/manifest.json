@@ -1,0 +1,52 @@
+{
+  "manifest_version": 3,
+  "name": "Video Altyazı Stüdyosu",
+  "version": "1.0.0",
+  "description": "İnternetteki videoları önyükleme ile tam cümlelere bölerek senkronize Türkçe altyazıya çevirir.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "permissions": [
+    "storage",
+    "tabs",
+    "webRequest",
+    "cookies",
+    "offscreen",
+    "tabCapture",
+    "scripting"
+  ],
+  "host_permissions": [
+    "<all_urls>",
+    "http://127.0.0.1:8765/*",
+    "http://localhost:8765/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "run_at": "document_idle",
+      "all_frames": true
+    }
+  ],
+  "commands": {
+    "toggle-subtitles": {
+      "suggested_key": {
+        "default": "Alt+S"
+      },
+      "description": "Aktif videoda altyazıyı başlat veya durdur"
+    }
+  }
+}

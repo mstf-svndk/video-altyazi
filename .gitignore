@@ -1,0 +1,10 @@
+config.json
+.env
+.env.*
+.cache/
+venv/
+.venv/
+__pycache__/
+*.pyc
+*.log
+backend/static/uploads/
