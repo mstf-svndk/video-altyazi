@@ -13,6 +13,7 @@
     waitBox: null,
     waitText: null,
     sessionId: null,
+    sessionUrl: null,
     lastCueId: 0,
     cues: [],
     liveCues: [],
@@ -445,6 +446,7 @@
   }
 
   function syncOverlayRect() {
+    checkUrlChange();
     if (!state.video || !state.rootEl) return;
     const r = state.video.getBoundingClientRect();
     if (r.width < 100 || r.height < 80) {
@@ -535,6 +537,7 @@
   async function stopSession() {
     clearTimeout(state.pollTimer);
     state.pollTimer = null;
+    state.sessionUrl = null;
     if (state.sessionId) {
       const sid = state.sessionId;
       state.sessionId = null;
@@ -558,6 +561,7 @@
     if (!state.video) return;
     await refreshSettings();
     await stopSession();
+    state.sessionUrl = window.location.href;
     state.userBypassWait = false;
 
     state.pillBtn.textContent = "Hazırlanıyor...";
@@ -687,7 +691,14 @@
     bumpActivity();
   }
 
+  function checkUrlChange() {
+    if (state.sessionId && state.sessionUrl && window.location.href !== state.sessionUrl) {
+      stopSession();
+    }
+  }
+
   function scan() {
+    checkUrlChange();
     const v = findPrimaryVideo();
     if (v) {
       attachToVideo(v);
