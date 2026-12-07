@@ -20,6 +20,7 @@
     liveMode: false,
     pollTimer: null,
     idleTimer: null,
+    scanQueued: false,
     userBypassWait: false,
     settings: {
       bilingual: false,
@@ -252,8 +253,32 @@
 
   const dubCtrl = new ExtDubbingController();
 
-  function findPrimaryVideo() {
-    const videos = Array.from(document.querySelectorAll("video"));
+  function getShadowRootOf(el) {
+    if (!el) return null;
+    if (el.shadowRoot) return el.shadowRoot;
+    if (typeof chrome !== "undefined" && chrome.dom && typeof chrome.dom.openOrClosedShadowRoot === "function") {
+      try {
+        return chrome.dom.openOrClosedShadowRoot(el) || null;
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  function collectVideosDeep(root, out = [], depth = 0) {
+    if (!root) return out;
+    out.push(...root.querySelectorAll("video"));
+    if (depth < 6) {
+      for (const el of root.querySelectorAll("*")) {
+        const sr = getShadowRootOf(el);
+        if (sr) collectVideosDeep(sr, out, depth + 1);
+      }
+    }
+    return out;
+  }
+
+  function pickLargestVideo(videos) {
     let best = null;
     let bestArea = 0;
     for (const v of videos) {
@@ -266,6 +291,12 @@
       }
     }
     return best;
+  }
+
+  function findPrimaryVideo() {
+    const direct = pickLargestVideo(document.querySelectorAll("video"));
+    if (direct) return direct;
+    return pickLargestVideo(collectVideosDeep(document, [], 0));
   }
 
   function createShadowOverlay() {
@@ -435,10 +466,34 @@
     mountHost();
   }
 
+  function composedContains(ancestor, node) {
+    let n = node;
+    while (n) {
+      if (n === ancestor) return true;
+      if (n.parentNode) {
+        n = n.parentNode;
+      } else if (typeof n.getRootNode === "function") {
+        const root = n.getRootNode();
+        n = root && root.host ? root.host : null;
+      } else {
+        n = null;
+      }
+    }
+    return false;
+  }
+
   function mountHost() {
     if (!state.host) return;
-    const fsEl = document.fullscreenElement;
-    const targetParent = fsEl && (!state.video || fsEl.contains(state.video)) ? fsEl : document.body;
+    let fsEl = document.fullscreenElement;
+    while (fsEl) {
+      const sr = getShadowRootOf(fsEl);
+      if (sr && sr.fullscreenElement) {
+        fsEl = sr.fullscreenElement;
+      } else {
+        break;
+      }
+    }
+    const targetParent = fsEl && (!state.video || composedContains(fsEl, state.video)) ? fsEl : document.body;
     if (targetParent && state.host.parentElement !== targetParent) {
       targetParent.appendChild(state.host);
     }
@@ -699,6 +754,13 @@
 
   function scan() {
     checkUrlChange();
+    if (state.video && state.video.isConnected) {
+      const r = state.video.getBoundingClientRect();
+      if (r.width >= 180 && r.height >= 110) {
+        syncOverlayRect();
+        return;
+      }
+    }
     const v = findPrimaryVideo();
     if (v) {
       attachToVideo(v);
@@ -753,8 +815,16 @@
   window.addEventListener("scroll", syncOverlayRect, { passive: true });
   document.addEventListener("mousemove", bumpActivity, { passive: true });
 
-  const observer = new MutationObserver(() => scan());
+  const observer = new MutationObserver(() => {
+    if (state.scanQueued) return;
+    state.scanQueued = true;
+    setTimeout(() => {
+      state.scanQueued = false;
+      scan();
+    }, 250);
+  });
   observer.observe(document.documentElement, { childList: true, subtree: true });
   setInterval(syncOverlayRect, 1200);
+  setInterval(scan, 1500);
   scan();
 })();
