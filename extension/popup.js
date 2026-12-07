@@ -1,7 +1,46 @@
 const API_BASE = "http://127.0.0.1:8765";
 const qs = (s) => document.querySelector(s);
 
+const FONT_SIZES = ["small", "medium", "large", "xlarge", "xxlarge"];
+const FONT_LABELS = {
+  small: "Küçük",
+  medium: "Orta",
+  large: "Büyük",
+  xlarge: "Çok Büyük",
+  xxlarge: "Dev",
+};
+
 let liveRunning = false;
+let currentFontSize = "medium";
+let currentBottomPct = 10;
+
+function applyAppearanceUI(fontSize, bottomPct) {
+  currentFontSize = FONT_SIZES.includes(fontSize) ? fontSize : "medium";
+  const numPct = Number(bottomPct);
+  currentBottomPct = Number.isFinite(numPct) ? Math.round(Math.max(4, Math.min(85, numPct))) : 10;
+
+  const idx = FONT_SIZES.indexOf(currentFontSize);
+  qs("#pop-size-val").textContent = FONT_LABELS[currentFontSize] || "Orta";
+  qs("#btn-size-dec").disabled = idx <= 0;
+  qs("#btn-size-inc").disabled = idx >= FONT_SIZES.length - 1;
+
+  qs("#pop-pos-val").textContent = `%${currentBottomPct}`;
+  qs("#btn-pos-down").disabled = currentBottomPct <= 4;
+  qs("#btn-pos-up").disabled = currentBottomPct >= 85;
+}
+
+async function pushStyleToActiveTab() {
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (tab && tab.id) {
+      chrome.tabs.sendMessage(tab.id, {
+        type: "UPDATE_SUBTITLE_STYLE",
+        font_size: currentFontSize,
+        subtitle_bottom_pct: currentBottomPct,
+      }).catch(() => {});
+    }
+  } catch {}
+}
 
 function applyTtsUI(ttsMode) {
   document.querySelectorAll(".tts-opt").forEach((b) => {
@@ -30,6 +69,7 @@ async function loadState() {
     qs("#pop-health").textContent = h.whisper?.cuda_available ? "Bağlı (CUDA)" : "Bağlı (CPU)";
     applyTtsUI(s.tts_mode || "off");
     applyModeUI(s.mode || "hybrid");
+    applyAppearanceUI(s.font_size || "medium", s.subtitle_bottom_pct ?? 10);
     qs("#pop-free-voice").value = s.tts_free_voice || "tr-TR-AhmetNeural";
     qs("#pop-api-provider").value = s.tts_api_provider || "gemini";
     qs("#pop-api-voice").value = s.tts_api_voice || "Charon";
@@ -74,6 +114,38 @@ document.addEventListener("DOMContentLoaded", () => {
   qs("#pop-free-voice").addEventListener("change", (e) => savePatch({ tts_free_voice: e.target.value }));
   qs("#pop-api-provider").addEventListener("change", (e) => savePatch({ tts_api_provider: e.target.value }));
   qs("#pop-api-voice").addEventListener("change", (e) => savePatch({ tts_api_voice: e.target.value }));
+
+  qs("#btn-size-dec").addEventListener("click", () => {
+    const idx = FONT_SIZES.indexOf(currentFontSize);
+    if (idx > 0) {
+      applyAppearanceUI(FONT_SIZES[idx - 1], currentBottomPct);
+      pushStyleToActiveTab();
+      savePatch({ font_size: currentFontSize });
+    }
+  });
+
+  qs("#btn-size-inc").addEventListener("click", () => {
+    const idx = FONT_SIZES.indexOf(currentFontSize);
+    if (idx < FONT_SIZES.length - 1) {
+      applyAppearanceUI(FONT_SIZES[idx + 1], currentBottomPct);
+      pushStyleToActiveTab();
+      savePatch({ font_size: currentFontSize });
+    }
+  });
+
+  qs("#btn-pos-down").addEventListener("click", () => {
+    const next = Math.max(4, currentBottomPct - 5);
+    applyAppearanceUI(currentFontSize, next);
+    pushStyleToActiveTab();
+    savePatch({ subtitle_bottom_pct: currentBottomPct });
+  });
+
+  qs("#btn-pos-up").addEventListener("click", () => {
+    const next = Math.min(85, currentBottomPct + 5);
+    applyAppearanceUI(currentFontSize, next);
+    pushStyleToActiveTab();
+    savePatch({ subtitle_bottom_pct: currentBottomPct });
+  });
 
   qs("#btn-start-page").addEventListener("click", async () => {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });

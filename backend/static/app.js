@@ -229,9 +229,19 @@ function updatePrimaryButtonLabel() {
 
 function applySubtitleStyle() {
   const overlay = qs("#subtitle-overlay");
-  overlay.classList.remove("size-small", "size-medium", "size-large");
+  overlay.classList.remove("size-small", "size-medium", "size-large", "size-xlarge", "size-xxlarge");
   const size = qs("#font_size").value || "medium";
   overlay.classList.add(`size-${size}`);
+
+  const pctInput = qs("#subtitle_bottom_pct");
+  const rawPct = Number(pctInput ? pctInput.value : 10);
+  const pct = Number.isFinite(rawPct) ? Math.round(Math.max(4, Math.min(85, rawPct))) : 10;
+  if (pctInput && Number(pctInput.value) !== pct) {
+    pctInput.value = String(pct);
+  }
+  overlay.style.bottom = `${pct}%`;
+  const valEl = qs("#subtitle_bottom_pct_val");
+  if (valEl) valEl.textContent = `%${pct}`;
 }
 
 async function fetchHealthAndSettings() {
@@ -279,6 +289,7 @@ function populateSettingsForm(s) {
     "target_lang",
     "prebuffer_seconds",
     "font_size",
+    "subtitle_bottom_pct",
     "duck_volume",
     "ema_python_path",
   ];
@@ -323,6 +334,7 @@ function readSettingsPayload() {
     target_lang: qs("#target_lang").value,
     prebuffer_seconds: Number(qs("#prebuffer_seconds").value),
     font_size: qs("#font_size").value,
+    subtitle_bottom_pct: Number(qs("#subtitle_bottom_pct").value),
     bilingual: qs("#bilingual").checked,
     pause_while_buffering: qs("#pause_while_buffering").checked,
     prefer_existing_subtitles: qs("#prefer_existing_subtitles").checked,
@@ -673,6 +685,7 @@ function bindEvents() {
     "target_lang",
     "prebuffer_seconds",
     "font_size",
+    "subtitle_bottom_pct",
     "duck_volume",
     "bilingual",
     "pause_while_buffering",
@@ -692,6 +705,65 @@ function bindEvents() {
       saveSettings(true);
     });
   });
+
+  qs("#subtitle_bottom_pct").addEventListener("input", applySubtitleStyle);
+  qs("#subtitle_bottom_pct").addEventListener("change", () => {
+    applySubtitleStyle();
+    saveSettings(true);
+  });
+
+  const overlay = qs("#subtitle-overlay");
+  const frame = qs("#player-frame");
+  let dragActive = false;
+  let dragMoved = false;
+  let dragStartY = 0;
+  let dragStartPct = 10;
+
+  overlay.addEventListener("pointerdown", (e) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    dragActive = true;
+    dragMoved = false;
+    dragStartY = e.clientY;
+    dragStartPct = Number(qs("#subtitle_bottom_pct").value || 10);
+    if (typeof overlay.setPointerCapture === "function") {
+      try {
+        overlay.setPointerCapture(e.pointerId);
+      } catch {}
+    }
+  });
+
+  overlay.addEventListener("pointermove", (e) => {
+    if (!dragActive) return;
+    e.stopPropagation();
+    const rect = frame.getBoundingClientRect();
+    const deltaPct = ((dragStartY - e.clientY) / Math.max(120, rect.height)) * 100;
+    const nextPct = Math.round(Math.max(4, Math.min(85, dragStartPct + deltaPct)));
+    const input = qs("#subtitle_bottom_pct");
+    if (nextPct !== Number(input.value)) {
+      dragMoved = true;
+      input.value = String(nextPct);
+      applySubtitleStyle();
+    }
+  });
+
+  function finishOverlayDrag(e) {
+    if (!dragActive) return;
+    dragActive = false;
+    if (typeof overlay.releasePointerCapture === "function") {
+      try {
+        overlay.releasePointerCapture(e.pointerId);
+      } catch {}
+    }
+    if (dragMoved) {
+      saveSettings(true);
+    }
+  }
+
+  overlay.addEventListener("pointerup", finishOverlayDrag);
+  overlay.addEventListener("pointercancel", finishOverlayDrag);
+  overlay.addEventListener("click", (e) => e.stopPropagation());
 
   ["ollama_url", "ollama_model", "ema_python_path"].forEach((id) => {
     qs(`#${id}`).addEventListener("change", () => saveSettings(true));

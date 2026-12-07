@@ -16,7 +16,7 @@ CACHE_DIR = BASE_DIR / ".cache"
 ModeType = Literal["hybrid", "cloud", "local"]
 CloudSttProvider = Literal["gemini", "groq", "openai"]
 TranslationProvider = Literal["gemini", "groq", "openai", "ollama"]
-FontSizeType = Literal["small", "medium", "large"]
+FontSizeType = Literal["small", "medium", "large", "xlarge", "xxlarge"]
 TtsModeType = Literal["off", "free", "api"]
 TtsApiProvider = Literal["gemini", "openrouter"]
 
@@ -45,6 +45,7 @@ class AppSettings(BaseModel):
     use_auto_captions: bool = False
     pause_while_buffering: bool = True
     font_size: FontSizeType = "medium"
+    subtitle_bottom_pct: int = Field(default=10, ge=4, le=85)
 
     tts_mode: TtsModeType = "off"
     tts_free_voice: str = "tr-TR-AhmetNeural"
@@ -83,6 +84,7 @@ class SettingsUpdate(BaseModel):
     use_auto_captions: Optional[bool] = None
     pause_while_buffering: Optional[bool] = None
     font_size: Optional[FontSizeType] = None
+    subtitle_bottom_pct: Optional[int] = Field(default=None, ge=4, le=85)
 
     tts_mode: Optional[TtsModeType] = None
     tts_free_voice: Optional[str] = None

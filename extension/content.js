@@ -25,6 +25,7 @@
     settings: {
       bilingual: false,
       font_size: "medium",
+      subtitle_bottom_pct: 10,
       pause_while_buffering: true,
       tts_mode: "off",
       duck_volume: 0.15,
@@ -392,12 +393,13 @@
           position: absolute;
           left: 5%;
           right: 5%;
-          bottom: 54px;
+          bottom: 10%;
           display: flex;
           flex-direction: column;
           align-items: center;
           gap: 4px;
           text-align: center;
+          pointer-events: none;
         }
         .vas-line-tr {
           display: inline-block;
@@ -408,6 +410,9 @@
           font-weight: 600;
           line-height: 1.35;
           text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+          pointer-events: auto;
+          cursor: ns-resize;
+          user-select: none;
         }
         .vas-line-orig {
           display: inline-block;
@@ -416,10 +421,17 @@
           background: rgba(10, 15, 28, 0.72);
           color: #cbd5e1;
           font-size: 13.5px;
+          pointer-events: auto;
+          cursor: ns-resize;
+          user-select: none;
         }
         .size-small .vas-line-tr { font-size: 15px; }
         .size-medium .vas-line-tr { font-size: 19px; }
-        .size-large .vas-line-tr { font-size: 23px; }
+        .size-large .vas-line-tr { font-size: 24px; }
+        .size-xlarge .vas-line-tr { font-size: 30px; }
+        .size-xxlarge .vas-line-tr { font-size: 36px; }
+        .size-xlarge .vas-line-orig { font-size: 16px; }
+        .size-xxlarge .vas-line-orig { font-size: 18px; }
       </style>
       <div class="vas-root size-medium" id="vas-root">
         <div class="vas-controls">
@@ -463,6 +475,62 @@
       if (state.video) state.video.play().catch(() => {});
     });
 
+    // Vertical-only drag on subtitle overlay to adjust bottom % inside the video frame
+    let dragActive = false;
+    let dragMoved = false;
+    let dragStartY = 0;
+    let dragStartPct = 10;
+
+    state.subBox.addEventListener("pointerdown", (e) => {
+      if (e.button !== undefined && e.button !== 0) return;
+      e.stopPropagation();
+      e.preventDefault();
+      dragActive = true;
+      dragMoved = false;
+      dragStartY = e.clientY;
+      dragStartPct = Number(state.settings.subtitle_bottom_pct ?? 10);
+      if (typeof state.subBox.setPointerCapture === "function") {
+        try {
+          state.subBox.setPointerCapture(e.pointerId);
+        } catch {}
+      }
+    });
+
+    state.subBox.addEventListener("pointermove", (e) => {
+      if (!dragActive || !state.rootEl) return;
+      e.stopPropagation();
+      const rect = state.rootEl.getBoundingClientRect();
+      const deltaPct = ((dragStartY - e.clientY) / Math.max(120, rect.height)) * 100;
+      const nextPct = Math.round(Math.max(4, Math.min(85, dragStartPct + deltaPct)));
+      if (nextPct !== Number(state.settings.subtitle_bottom_pct ?? 10)) {
+        dragMoved = true;
+        applySubtitleAppearance(state.settings.font_size, nextPct);
+      }
+    });
+
+    function finishSubDrag(e) {
+      if (!dragActive) return;
+      dragActive = false;
+      if (typeof state.subBox.releasePointerCapture === "function") {
+        try {
+          state.subBox.releasePointerCapture(e.pointerId);
+        } catch {}
+      }
+      if (dragMoved) {
+        sendBg({
+          type: "API_REQUEST",
+          method: "POST",
+          path: "/api/settings",
+          body: { subtitle_bottom_pct: state.settings.subtitle_bottom_pct },
+        }).catch(() => {});
+      }
+    }
+
+    state.subBox.addEventListener("pointerup", finishSubDrag);
+    state.subBox.addEventListener("pointercancel", finishSubDrag);
+    state.subBox.addEventListener("click", (e) => e.stopPropagation());
+
+    applySubtitleAppearance(state.settings.font_size, state.settings.subtitle_bottom_pct);
     mountHost();
   }
 
@@ -557,14 +625,34 @@
   function renderCueDom(cue) {
     const tr = document.createElement("div");
     tr.className = "vas-line-tr";
+    tr.title = "Yukarı veya aşağı sürükleyerek konumlandırın";
     tr.textContent = cue.translated || cue.original;
     state.subBox.replaceChildren(tr);
 
     if (state.settings.bilingual && cue.original && cue.original !== cue.translated) {
       const orig = document.createElement("div");
       orig.className = "vas-line-orig";
+      orig.title = "Yukarı veya aşağı sürükleyerek konumlandırın";
       orig.textContent = cue.original;
       state.subBox.appendChild(orig);
+    }
+  }
+
+  function applySubtitleAppearance(fontSize, bottomPct) {
+    const allowed = ["small", "medium", "large", "xlarge", "xxlarge"];
+    const size = allowed.includes(fontSize) ? fontSize : "medium";
+    const numPct = Number(bottomPct);
+    const pct = Number.isFinite(numPct) ? Math.round(Math.max(4, Math.min(85, numPct))) : 10;
+
+    state.settings.font_size = size;
+    state.settings.subtitle_bottom_pct = pct;
+
+    if (state.rootEl) {
+      state.rootEl.classList.remove("size-small", "size-medium", "size-large", "size-xlarge", "size-xxlarge");
+      state.rootEl.classList.add(`size-${size}`);
+    }
+    if (state.subBox) {
+      state.subBox.style.bottom = `${pct}%`;
     }
   }
 
@@ -582,10 +670,7 @@
     try {
       const s = await sendBg({ type: "API_REQUEST", path: "/api/settings" });
       state.settings = s;
-      if (state.rootEl) {
-        state.rootEl.classList.remove("size-small", "size-medium", "size-large");
-        state.rootEl.classList.add(`size-${s.font_size || "medium"}`);
-      }
+      applySubtitleAppearance(s.font_size || "medium", s.subtitle_bottom_pct ?? 10);
     } catch {}
   }
 
@@ -721,7 +806,10 @@
   function attachToVideo(video) {
     if (state.video === video) return;
     state.video = video;
-    if (!state.host) createShadowOverlay();
+    if (!state.host) {
+      createShadowOverlay();
+      refreshSettings();
+    }
     dubCtrl.bindVideo(video);
 
     video.addEventListener("timeupdate", () => {
@@ -796,6 +884,12 @@
       });
     } else if (msg.type === "LIVE_MODE_STOPPED") {
       stopSession();
+    } else if (msg.type === "UPDATE_SUBTITLE_STYLE") {
+      applySubtitleAppearance(
+        msg.font_size ?? state.settings.font_size,
+        msg.subtitle_bottom_pct ?? state.settings.subtitle_bottom_pct
+      );
+      sendResponse({ ok: true });
     } else if (msg.type === "LIVE_CUES") {
       if (!state.video && window !== window.top) return;
       state.liveMode = true;
