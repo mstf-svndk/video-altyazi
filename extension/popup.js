@@ -30,16 +30,34 @@ function applyAppearanceUI(fontSize, bottomPct) {
 }
 
 async function pushStyleToActiveTab() {
+  if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.local) {
+    try {
+      await chrome.storage.local.set({
+        vas_style: {
+          font_size: currentFontSize,
+          subtitle_bottom_pct: currentBottomPct,
+          ts: Date.now(),
+        },
+      });
+    } catch {}
+  }
+
+  let delivered = false;
   try {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (tab && tab.id) {
-      chrome.tabs.sendMessage(tab.id, {
-        type: "UPDATE_SUBTITLE_STYLE",
-        font_size: currentFontSize,
-        subtitle_bottom_pct: currentBottomPct,
-      }).catch(() => {});
+    const tabs = await chrome.tabs.query({ active: true });
+    for (const tab of tabs) {
+      if (!tab || !tab.id) continue;
+      try {
+        const resp = await chrome.tabs.sendMessage(tab.id, {
+          type: "UPDATE_SUBTITLE_STYLE",
+          font_size: currentFontSize,
+          subtitle_bottom_pct: currentBottomPct,
+        });
+        if (resp && resp.ok) delivered = true;
+      } catch {}
     }
   } catch {}
+  return delivered;
 }
 
 function applyTtsUI(ttsMode) {
@@ -80,15 +98,15 @@ async function loadState() {
   }
 }
 
-async function savePatch(patch) {
+async function savePatch(patch, customMsg = "") {
   try {
     await fetch(`${API_BASE}/api/settings`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(patch),
     });
-    qs("#pop-msg").textContent = "Kaydedildi";
-    setTimeout(() => { qs("#pop-msg").textContent = ""; }, 1800);
+    qs("#pop-msg").textContent = customMsg || "Kaydedildi";
+    setTimeout(() => { qs("#pop-msg").textContent = ""; }, 2400);
   } catch {
     qs("#pop-msg").textContent = "Kaydedilemedi";
   }
@@ -115,12 +133,21 @@ document.addEventListener("DOMContentLoaded", () => {
   qs("#pop-api-provider").addEventListener("change", (e) => savePatch({ tts_api_provider: e.target.value }));
   qs("#pop-api-voice").addEventListener("change", (e) => savePatch({ tts_api_voice: e.target.value }));
 
+  async function applyAndSyncStyle(patch) {
+    const [delivered] = await Promise.all([
+      pushStyleToActiveTab(),
+      savePatch(patch),
+    ]);
+    if (!delivered) {
+      qs("#pop-msg").textContent = "Kaydedildi (sekmeyi F5 yenileyin)";
+    }
+  }
+
   qs("#btn-size-dec").addEventListener("click", () => {
     const idx = FONT_SIZES.indexOf(currentFontSize);
     if (idx > 0) {
       applyAppearanceUI(FONT_SIZES[idx - 1], currentBottomPct);
-      pushStyleToActiveTab();
-      savePatch({ font_size: currentFontSize });
+      applyAndSyncStyle({ font_size: currentFontSize });
     }
   });
 
@@ -128,23 +155,20 @@ document.addEventListener("DOMContentLoaded", () => {
     const idx = FONT_SIZES.indexOf(currentFontSize);
     if (idx < FONT_SIZES.length - 1) {
       applyAppearanceUI(FONT_SIZES[idx + 1], currentBottomPct);
-      pushStyleToActiveTab();
-      savePatch({ font_size: currentFontSize });
+      applyAndSyncStyle({ font_size: currentFontSize });
     }
   });
 
   qs("#btn-pos-down").addEventListener("click", () => {
     const next = Math.max(4, currentBottomPct - 5);
     applyAppearanceUI(currentFontSize, next);
-    pushStyleToActiveTab();
-    savePatch({ subtitle_bottom_pct: currentBottomPct });
+    applyAndSyncStyle({ subtitle_bottom_pct: currentBottomPct });
   });
 
   qs("#btn-pos-up").addEventListener("click", () => {
     const next = Math.min(85, currentBottomPct + 5);
     applyAppearanceUI(currentFontSize, next);
-    pushStyleToActiveTab();
-    savePatch({ subtitle_bottom_pct: currentBottomPct });
+    applyAndSyncStyle({ subtitle_bottom_pct: currentBottomPct });
   });
 
   qs("#btn-start-page").addEventListener("click", async () => {

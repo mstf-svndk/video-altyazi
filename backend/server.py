@@ -175,7 +175,10 @@ async def start_session(req: SessionStartRequest) -> dict[str, object]:
         current_time=req.current_time,
         force_refresh=req.force_refresh,
     )
-    return sess.to_status_dict(since_id=0)
+    data = sess.to_status_dict(since_id=0)
+    data["font_size"] = settings.font_size
+    data["subtitle_bottom_pct"] = settings.subtitle_bottom_pct
+    return data
 
 
 @app.get("/api/session/{session_id}")
@@ -183,7 +186,11 @@ async def get_session(session_id: str, since: int = 0) -> dict[str, object]:
     sess = SESSION_MANAGER.get_session(session_id)
     if not sess:
         raise HTTPException(status_code=404, detail="Oturum bulunamadı.")
-    return sess.to_status_dict(since_id=since)
+    cur_settings = load_settings()
+    data = sess.to_status_dict(since_id=since)
+    data["font_size"] = cur_settings.font_size
+    data["subtitle_bottom_pct"] = cur_settings.subtitle_bottom_pct
+    return data
 
 
 @app.post("/api/session/{session_id}/seek")

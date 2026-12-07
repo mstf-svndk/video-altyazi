@@ -441,12 +441,12 @@ body {
 }
 
 .size-small .sub-line-tr { font-size: 1rem; }
-.size-medium .sub-line-tr { font-size: 1.25rem; }
-.size-large .sub-line-tr { font-size: 1.5rem; }
-.size-xlarge .sub-line-tr { font-size: 1.9rem; }
-.size-xxlarge .sub-line-tr { font-size: 2.3rem; }
-.size-xlarge .sub-line-orig { font-size: 1rem; }
-.size-xxlarge .sub-line-orig { font-size: 1.125rem; }
+.size-medium .sub-line-tr { font-size: 1.3rem; }
+.size-large .sub-line-tr { font-size: 1.65rem; }
+.size-xlarge .sub-line-tr { font-size: 2.1rem; }
+.size-xxlarge .sub-line-tr { font-size: 2.6rem; }
+.size-xlarge .sub-line-orig { font-size: 1.05rem; }
+.size-xxlarge .sub-line-orig { font-size: 1.2rem; }
 
 .buffer-banner {
   position: absolute;

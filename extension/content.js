@@ -20,6 +20,8 @@
     liveMode: false,
     pollTimer: null,
     idleTimer: null,
+    previewTimer: null,
+    renderedCueKey: "",
     scanQueued: false,
     userBypassWait: false,
     settings: {
@@ -407,6 +409,7 @@
           border-radius: 6px;
           background: rgba(10, 15, 28, 0.85);
           color: #ffffff;
+          font-size: var(--vas-font-size, 21px);
           font-weight: 600;
           line-height: 1.35;
           text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
@@ -420,18 +423,18 @@
           border-radius: 5px;
           background: rgba(10, 15, 28, 0.72);
           color: #cbd5e1;
-          font-size: 13.5px;
+          font-size: var(--vas-orig-size, 14px);
           pointer-events: auto;
           cursor: ns-resize;
           user-select: none;
         }
-        .size-small .vas-line-tr { font-size: 15px; }
-        .size-medium .vas-line-tr { font-size: 19px; }
-        .size-large .vas-line-tr { font-size: 24px; }
-        .size-xlarge .vas-line-tr { font-size: 30px; }
-        .size-xxlarge .vas-line-tr { font-size: 36px; }
-        .size-xlarge .vas-line-orig { font-size: 16px; }
-        .size-xxlarge .vas-line-orig { font-size: 18px; }
+        .size-small .vas-line-tr { font-size: var(--vas-font-size, 16px); }
+        .size-medium .vas-line-tr { font-size: var(--vas-font-size, 21px); }
+        .size-large .vas-line-tr { font-size: var(--vas-font-size, 27px); }
+        .size-xlarge .vas-line-tr { font-size: var(--vas-font-size, 34px); }
+        .size-xxlarge .vas-line-tr { font-size: var(--vas-font-size, 42px); }
+        .size-xlarge .vas-line-orig { font-size: var(--vas-orig-size, 18px); }
+        .size-xxlarge .vas-line-orig { font-size: var(--vas-orig-size, 21px); }
       </style>
       <div class="vas-root size-medium" id="vas-root">
         <div class="vas-controls">
@@ -475,7 +478,7 @@
       if (state.video) state.video.play().catch(() => {});
     });
 
-    // Vertical-only drag on subtitle overlay to adjust bottom % inside the video frame
+    // Vertical-only drag on subtitle overlay; bind move/up on window so cue swaps never drop it
     let dragActive = false;
     let dragMoved = false;
     let dragStartY = 0;
@@ -489,34 +492,34 @@
       dragMoved = false;
       dragStartY = e.clientY;
       dragStartPct = Number(state.settings.subtitle_bottom_pct ?? 10);
-      if (typeof state.subBox.setPointerCapture === "function") {
-        try {
-          state.subBox.setPointerCapture(e.pointerId);
-        } catch {}
-      }
     });
 
-    state.subBox.addEventListener("pointermove", (e) => {
+    window.addEventListener("pointermove", (e) => {
       if (!dragActive || !state.rootEl) return;
-      e.stopPropagation();
       const rect = state.rootEl.getBoundingClientRect();
       const deltaPct = ((dragStartY - e.clientY) / Math.max(120, rect.height)) * 100;
       const nextPct = Math.round(Math.max(4, Math.min(85, dragStartPct + deltaPct)));
       if (nextPct !== Number(state.settings.subtitle_bottom_pct ?? 10)) {
         dragMoved = true;
-        applySubtitleAppearance(state.settings.font_size, nextPct);
+        applySubtitleAppearance(state.settings.font_size, nextPct, false);
       }
     });
 
-    function finishSubDrag(e) {
+    function finishSubDrag() {
       if (!dragActive) return;
       dragActive = false;
-      if (typeof state.subBox.releasePointerCapture === "function") {
-        try {
-          state.subBox.releasePointerCapture(e.pointerId);
-        } catch {}
-      }
       if (dragMoved) {
+        if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.local) {
+          try {
+            chrome.storage.local.set({
+              vas_style: {
+                font_size: state.settings.font_size,
+                subtitle_bottom_pct: state.settings.subtitle_bottom_pct,
+                ts: Date.now(),
+              },
+            });
+          } catch {}
+        }
         sendBg({
           type: "API_REQUEST",
           method: "POST",
@@ -526,8 +529,8 @@
       }
     }
 
-    state.subBox.addEventListener("pointerup", finishSubDrag);
-    state.subBox.addEventListener("pointercancel", finishSubDrag);
+    window.addEventListener("pointerup", finishSubDrag);
+    window.addEventListener("pointercancel", finishSubDrag);
     state.subBox.addEventListener("click", (e) => e.stopPropagation());
 
     applySubtitleAppearance(state.settings.font_size, state.settings.subtitle_bottom_pct);
@@ -601,7 +604,10 @@
     if (state.liveMode) {
       const latest = state.liveCues[state.liveCues.length - 1];
       if (!latest) {
-        state.subBox.innerHTML = "";
+        if (state.subBox.dataset.preview !== "1") {
+          state.subBox.innerHTML = "";
+          state.renderedCueKey = "";
+        }
         return;
       }
       renderCueDom(latest);
@@ -609,27 +615,43 @@
     }
 
     if (!state.sessionId || !state.cues.length) {
-      state.subBox.innerHTML = "";
+      if (state.subBox.dataset.preview !== "1") {
+        state.subBox.innerHTML = "";
+        state.renderedCueKey = "";
+      }
       return;
     }
 
     const t = state.video.currentTime;
     const active = state.cues.find((c) => t >= c.start && t <= c.end + 0.18);
     if (!active) {
-      state.subBox.innerHTML = "";
+      if (state.subBox.dataset.preview !== "1") {
+        state.subBox.innerHTML = "";
+        state.renderedCueKey = "";
+      }
       return;
     }
     renderCueDom(active);
   }
 
   function renderCueDom(cue) {
+    const showOrig = Boolean(state.settings.bilingual && cue.original && cue.original !== cue.translated);
+    const key = `${cue.id ?? ""}|${cue.translated || cue.original}|${showOrig ? cue.original : ""}`;
+    if (state.renderedCueKey === key && state.subBox.dataset.preview !== "1") {
+      return;
+    }
+
+    clearTimeout(state.previewTimer);
+    delete state.subBox.dataset.preview;
+    state.renderedCueKey = key;
+
     const tr = document.createElement("div");
     tr.className = "vas-line-tr";
     tr.title = "Yukarı veya aşağı sürükleyerek konumlandırın";
     tr.textContent = cue.translated || cue.original;
     state.subBox.replaceChildren(tr);
 
-    if (state.settings.bilingual && cue.original && cue.original !== cue.translated) {
+    if (showOrig) {
       const orig = document.createElement("div");
       orig.className = "vas-line-orig";
       orig.title = "Yukarı veya aşağı sürükleyerek konumlandırın";
@@ -638,9 +660,17 @@
     }
   }
 
-  function applySubtitleAppearance(fontSize, bottomPct) {
-    const allowed = ["small", "medium", "large", "xlarge", "xxlarge"];
-    const size = allowed.includes(fontSize) ? fontSize : "medium";
+  const SIZE_PX_MAP = {
+    small: [16, 12],
+    medium: [21, 14],
+    large: [27, 16],
+    xlarge: [34, 18],
+    xxlarge: [42, 21],
+  };
+
+  function applySubtitleAppearance(fontSize, bottomPct, showPreview = false) {
+    const size = Object.prototype.hasOwnProperty.call(SIZE_PX_MAP, fontSize) ? fontSize : "medium";
+    const [mainPx, origPx] = SIZE_PX_MAP[size];
     const numPct = Number(bottomPct);
     const pct = Number.isFinite(numPct) ? Math.round(Math.max(4, Math.min(85, numPct))) : 10;
 
@@ -650,9 +680,28 @@
     if (state.rootEl) {
       state.rootEl.classList.remove("size-small", "size-medium", "size-large", "size-xlarge", "size-xxlarge");
       state.rootEl.classList.add(`size-${size}`);
+      state.rootEl.style.setProperty("--vas-font-size", `${mainPx}px`);
+      state.rootEl.style.setProperty("--vas-orig-size", `${origPx}px`);
     }
     if (state.subBox) {
-      state.subBox.style.bottom = `${pct}%`;
+      state.subBox.style.setProperty("bottom", `${pct}%`, "important");
+      if (showPreview && state.video && (!state.subBox.children.length || state.subBox.dataset.preview === "1")) {
+        clearTimeout(state.previewTimer);
+        state.subBox.dataset.preview = "1";
+        state.renderedCueKey = "";
+        const tr = document.createElement("div");
+        tr.className = "vas-line-tr";
+        tr.title = "Yukarı veya aşağı sürükleyerek konumlandırın";
+        tr.textContent = "Altyazı önizleme";
+        state.subBox.replaceChildren(tr);
+        state.previewTimer = setTimeout(() => {
+          if (state.subBox && state.subBox.dataset.preview === "1") {
+            delete state.subBox.dataset.preview;
+            state.renderedCueKey = "";
+            renderSubtitles();
+          }
+        }, 2500);
+      }
     }
   }
 
@@ -690,7 +739,12 @@
     state.liveCues = [];
     if (state.waitBox) state.waitBox.hidden = true;
     if (state.muteBtn) state.muteBtn.hidden = true;
-    if (state.subBox) state.subBox.innerHTML = "";
+    if (state.subBox) {
+      clearTimeout(state.previewTimer);
+      delete state.subBox.dataset.preview;
+      state.subBox.innerHTML = "";
+      state.renderedCueKey = "";
+    }
     if (state.pillBtn) {
       state.pillBtn.textContent = "Altyazıyı Başlat";
       state.pillBtn.classList.remove("is-active");
@@ -747,6 +801,13 @@
 
   function handleSessionPayload(data) {
     if (!state.sessionId || data.session_id !== state.sessionId) return;
+    if (data.font_size || data.subtitle_bottom_pct !== undefined) {
+      applySubtitleAppearance(
+        data.font_size ?? state.settings.font_size,
+        data.subtitle_bottom_pct ?? state.settings.subtitle_bottom_pct,
+        false
+      );
+    }
     if (data.cues && data.cues.length) {
       state.cues = state.cues.concat(data.cues);
       state.lastCueId = data.cues[data.cues.length - 1].id;
@@ -887,9 +948,10 @@
     } else if (msg.type === "UPDATE_SUBTITLE_STYLE") {
       applySubtitleAppearance(
         msg.font_size ?? state.settings.font_size,
-        msg.subtitle_bottom_pct ?? state.settings.subtitle_bottom_pct
+        msg.subtitle_bottom_pct ?? state.settings.subtitle_bottom_pct,
+        true
       );
-      sendResponse({ ok: true });
+      sendResponse({ ok: true, hasVideo: Boolean(state.video) });
     } else if (msg.type === "LIVE_CUES") {
       if (!state.video && window !== window.top) return;
       state.liveMode = true;
@@ -907,6 +969,19 @@
       }
     }
   });
+
+  if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.onChanged) {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area === "local" && changes.vas_style && changes.vas_style.newValue) {
+        const v = changes.vas_style.newValue;
+        applySubtitleAppearance(
+          v.font_size ?? state.settings.font_size,
+          v.subtitle_bottom_pct ?? state.settings.subtitle_bottom_pct,
+          true
+        );
+      }
+    });
+  }
 
   document.addEventListener("fullscreenchange", mountHost);
   window.addEventListener("resize", syncOverlayRect);

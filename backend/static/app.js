@@ -394,20 +394,27 @@ function renderCueOverlay() {
   const overlay = qs("#subtitle-overlay");
   if (!state.sessionId || !state.cues.length) {
     overlay.innerHTML = "";
+    delete overlay.dataset.cueKey;
     return;
   }
   const t = video.currentTime;
   const active = state.cues.find((c) => t >= c.start && t <= c.end + 0.15);
   if (!active) {
     overlay.innerHTML = "";
+    delete overlay.dataset.cueKey;
     return;
   }
+  const showOrig = Boolean(qs("#bilingual").checked && active.original && active.original !== active.translated);
+  const key = `${active.id}|${active.translated || active.original}|${showOrig ? active.original : ""}`;
+  if (overlay.dataset.cueKey === key) return;
+  overlay.dataset.cueKey = key;
+
   const trLine = document.createElement("div");
   trLine.className = "sub-line-tr";
   trLine.textContent = active.translated || active.original;
   overlay.replaceChildren(trLine);
 
-  if (qs("#bilingual").checked && active.original && active.original !== active.translated) {
+  if (showOrig) {
     const origLine = document.createElement("div");
     origLine.className = "sub-line-orig";
     origLine.textContent = active.original;
@@ -526,6 +533,15 @@ async function startSession() {
 
 function handleSessionUpdate(data) {
   if (!state.sessionId || data.session_id !== state.sessionId) return;
+
+  if (data.font_size && qs("#font_size").value !== data.font_size) {
+    qs("#font_size").value = data.font_size;
+    applySubtitleStyle();
+  }
+  if (data.subtitle_bottom_pct !== undefined && Number(qs("#subtitle_bottom_pct").value) !== Number(data.subtitle_bottom_pct)) {
+    qs("#subtitle_bottom_pct").value = String(data.subtitle_bottom_pct);
+    applySubtitleStyle();
+  }
 
   if (data.cues && data.cues.length) {
     state.cues = state.cues.concat(data.cues);
@@ -727,16 +743,10 @@ function bindEvents() {
     dragMoved = false;
     dragStartY = e.clientY;
     dragStartPct = Number(qs("#subtitle_bottom_pct").value || 10);
-    if (typeof overlay.setPointerCapture === "function") {
-      try {
-        overlay.setPointerCapture(e.pointerId);
-      } catch {}
-    }
   });
 
-  overlay.addEventListener("pointermove", (e) => {
+  window.addEventListener("pointermove", (e) => {
     if (!dragActive) return;
-    e.stopPropagation();
     const rect = frame.getBoundingClientRect();
     const deltaPct = ((dragStartY - e.clientY) / Math.max(120, rect.height)) * 100;
     const nextPct = Math.round(Math.max(4, Math.min(85, dragStartPct + deltaPct)));
@@ -748,22 +758,28 @@ function bindEvents() {
     }
   });
 
-  function finishOverlayDrag(e) {
+  function finishOverlayDrag() {
     if (!dragActive) return;
     dragActive = false;
-    if (typeof overlay.releasePointerCapture === "function") {
-      try {
-        overlay.releasePointerCapture(e.pointerId);
-      } catch {}
-    }
     if (dragMoved) {
       saveSettings(true);
     }
   }
 
-  overlay.addEventListener("pointerup", finishOverlayDrag);
-  overlay.addEventListener("pointercancel", finishOverlayDrag);
+  window.addEventListener("pointerup", finishOverlayDrag);
+  window.addEventListener("pointercancel", finishOverlayDrag);
   overlay.addEventListener("click", (e) => e.stopPropagation());
+
+  window.addEventListener("focus", async () => {
+    try {
+      const res = await fetch("/api/settings");
+      if (!res.ok) return;
+      const s = await res.json();
+      if (s.font_size) qs("#font_size").value = s.font_size;
+      if (s.subtitle_bottom_pct !== undefined) qs("#subtitle_bottom_pct").value = String(s.subtitle_bottom_pct);
+      applySubtitleStyle();
+    } catch {}
+  });
 
   ["ollama_url", "ollama_model", "ema_python_path"].forEach((id) => {
     qs(`#${id}`).addEventListener("change", () => saveSettings(true));
